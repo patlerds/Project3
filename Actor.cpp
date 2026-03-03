@@ -40,8 +40,7 @@ void Player::doSomething()
 
 void Player::handleKey(int ch) {
     if (handleDirKey(ch)) return;
-    if (handleToolKey(ch)) return;
-    handleOtherKey(ch);
+    handleToolKey(ch);
 }
 
 bool Player::handleDirKey(int ch)
@@ -71,12 +70,6 @@ bool Player::handleToolKey(int ch)
     default:
         return false;
     }
-}
-
-bool Player::handleOtherKey(int)
-{
-    // 'G'/'g' is handled by the framework before StudentWorld::move()
-    return false;
 }
 
 void Player::tryMove(int dir)
@@ -109,7 +102,10 @@ void Lemming::doSomething()
     if (getTicks() % period != 0)
         return;
 
-    processEnv();
+    // Launch check
+    int launchHeight;
+    if (m_state != BOUNCING && getWorld()->findLauncherAt(getCoord(), launchHeight, this))
+        startBounce(launchHeight);
     if (!isAlive()) return;
 
     // Redirect: pheromone attraction and one-way door (closest wins; door at dist 0 beats pheromone)
@@ -166,7 +162,7 @@ void Lemming::doFalling()
     // 1) If current square contains climbable actor, switch to climbing
     if (getWorld()->hasClimbableAt(getCoord()))
     {
-        m_state = CLIMBING;
+        setState(CLIMBING);
         return;
     }
 
@@ -195,7 +191,7 @@ void Lemming::doClimbing()
     // 1) If not on climbable, stop climbing
     if (!getWorld()->hasClimbableAt(getCoord()))
     {
-        m_state = WALKING;
+        setState(WALKING);
         return;
     }
 
@@ -215,7 +211,7 @@ void Lemming::doBouncing()
     // 1) Net check
     if (getWorld()->hasClimbableAt(getCoord()))
     {
-        m_state = CLIMBING;
+        setState(CLIMBING);
         return;
     }
 
@@ -251,19 +247,14 @@ void Lemming::doBouncing()
         setDirection(flippedDir(getDirection()));
 
     // End bounce
-    m_state = FALLING;
+    setState(FALLING);
     m_fallDist = 0;
 }
 
-void Lemming::processEnv()
+bool Lemming::onExitContact()
 {
-    // Exit check
-    if (getWorld()->hasExitAt(getCoord())) { setSaved(); return; }
-
-    // Launch check
-    int launchHeight;
-    if (m_state != BOUNCING && getWorld()->findLauncherAt(getCoord(), launchHeight, this))
-        startBounce(launchHeight);
+    setSaved();
+    return true;
 }
 
 void Lemming::startBounce(int bounceDistance)
@@ -307,7 +298,7 @@ void LemmingFactory::doSomething()
 void LemmingFactory::spawnLemming()
 {
     getWorld()->spawnActor(new Lemming(getCoord(), getWorld()));
-    incSpawn();
+    ++m_spawned;
 }
 
 // ---------------- FloorBrick ----------------
@@ -318,7 +309,6 @@ FloorBrick::FloorBrick(Coord startCoord, StudentWorld* world)
 }
 
 // ---------------- Hazard ----------------
-// May not need
 
 Hazard::Hazard(StudentWorld* world, int imageID, Coord startCoord, int dir, double size)
     : TickingActor(world, imageID, startCoord, dir, size)
@@ -435,4 +425,9 @@ bool OneWayDoor::wantsToRedirect(Coord lemmingPos, int& outDir) const
 Exit::Exit(Coord startCoord, StudentWorld* world)
     : Actor(world, IID_EXIT, startCoord, right, DEFAULT_SPRITE_SCALE)
 {
+}
+
+void Exit::doSomething()
+{
+    getWorld()->saveOneLemmingAt(getCoord());
 }

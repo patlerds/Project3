@@ -7,9 +7,6 @@
 #include <vector>
 #include <cctype>
 
-#include <sstream>
-#include <iomanip>
-
 // Students:  Add code to this file, StudentWorld.cpp, Actor.h, and Actor.cpp
 class Actor;
 class Player;
@@ -38,7 +35,7 @@ public:
     bool findLauncherAt(Coord c, int& outHeight, Actor* exclude = nullptr) const;
     void applyFireAt(Coord c, Actor* exclude = nullptr);
     void applyIceAt(Coord c, Actor* exclude = nullptr);
-    bool hasExitAt(Coord c) const;
+    bool saveOneLemmingAt(Coord c);
 
     // Tool placement (called by Player)
     bool canHighlight(Coord c) const;

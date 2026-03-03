@@ -275,10 +275,11 @@ bool StudentWorld::findRedirect(Coord lemmingPos, int& outDir) const
     }
     return found;
 }
-bool StudentWorld::hasExitAt(Coord c) const
+bool StudentWorld::saveOneLemmingAt(Coord c)
 {
     for (Actor* a : m_actors)
-        if (a->getCoord() == c && a->isExit()) return true;
+        if (a->isAlive() && a->getCoord() == c && a->onExitContact())
+            return true;
     return false;
 }
 bool StudentWorld::hasClimbableAt(Coord c) const
@@ -408,7 +409,8 @@ bool StudentWorld::isInterior(int x, int y) const
 
 void StudentWorld::updateHUD()
 {
-    std::string tools = (getTools().empty() ? "None" : getTools());
+    const std::string& t = getTools();
+    std::string tools = (t.empty() ? "None" : t);
     
     std::string text =
     "Score: " + pad(getScore(), 5) +

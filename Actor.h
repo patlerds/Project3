@@ -37,7 +37,7 @@ public: // non-default params first. Just added world obj
     virtual int getLaunchHeight() const { return 0; } // "how high this actor launches a lemming (0 = not a launcher)"
     virtual void onFireContact() {}
     virtual void onIceContact() {}
-    virtual bool isExit() const { return false; }
+    virtual bool onExitContact() { return false; }
 
 protected:
     StudentWorld* getWorld() const; // graphObject might have TODO
@@ -59,8 +59,6 @@ private:
     void handleKey(int ch);
     bool handleDirKey(int ch);
     bool handleToolKey(int ch);
-    bool handleOtherKey(int ch); // for future keys that change game state
-
     void tryMove(int dir);
     void tryPlaceTool(int ch);
 };
@@ -95,6 +93,7 @@ public:
     virtual bool isFreezable() const override { return true; }
     virtual void onFireContact() override { if (isBurnable()) setDead(); }
     virtual void onIceContact() override { if (isFreezable()) setDead(); }
+    virtual bool onExitContact() override;
 
 private:
     enum State { WALKING, FALLING, BOUNCING, CLIMBING };
@@ -109,7 +108,6 @@ private:
     void setDead();
     void setSaved();
     void startBounce(int bounceDistance);
-    void processEnv();
 
     void doWalking();
     void doFalling();
@@ -122,11 +120,10 @@ class LemmingFactory : public TickingActor {
 public:
     LemmingFactory(Coord startCoord, StudentWorld* world);
     virtual void doSomething() override;
-    int getSpawned() const {return m_spawned;}
-    
+
 private:
+    int getSpawned() const {return m_spawned;}
     void spawnLemming();
-    void incSpawn() {m_spawned++;}
     int m_spawned = 0;
 };
 
@@ -228,8 +225,7 @@ class Exit : public Actor
 {
 public:
     Exit(Coord startCoord, StudentWorld* world);
-    virtual void doSomething() override {}
-    virtual bool isExit() const override { return true; }
+    virtual void doSomething() override;
 };
 
 

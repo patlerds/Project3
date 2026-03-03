@@ -28,19 +28,13 @@ StudentWorld* Actor::getWorld() const
 Player::Player(StudentWorld* world)
     : Actor(world, IID_PLAYER, Coord(VIEW_WIDTH / 2, VIEW_HEIGHT / 2), right, DEFAULT_SPRITE_SCALE)
 {
-    // can't move into side or ceiling wall brick
-    // can select bricks in level
 }
-
-// The builder cursor must check to see if the user pressed a key using getKey(). If the
-// user pressed a key:
 
 void Player::doSomething()
 {
     int ch;
-	if (!getWorld()->getKey(ch))
-        return; // No key was pressed, so do nothing this tick
-
+    if (!getWorld()->getKey(ch))
+        return;
     handleKey(ch);
 }
 
@@ -50,8 +44,6 @@ void Player::handleKey(int ch) {
     handleOtherKey(ch);
 }
 
-// a.If the user pressed a directional key(up, down, left, right), the builder cursor moves
-// one square in that direction, subject to the boundary constraint described below.
 bool Player::handleDirKey(int ch)
 {
     switch (ch)
@@ -63,9 +55,7 @@ bool Player::handleDirKey(int ch)
     default: return false;
     }
 }
-// b.If the user pressed a tool key('T', 'N', 'P', 'S', '<', '>'), then the builder cursor attempts
-// to place the corresponding tool on the square currently under the cursor, subject to the
-// placement rules described below
+
 bool Player::handleToolKey(int ch)
 {
     switch (ch)
@@ -86,7 +76,6 @@ bool Player::handleToolKey(int ch)
 bool Player::handleOtherKey(int)
 {
     // 'G'/'g' is handled by the framework before StudentWorld::move()
-    // Add other keys later as needed.
     return false;
 }
 
@@ -99,9 +88,9 @@ void Player::tryMove(int dir)
 
 void Player::tryPlaceTool(int ch)
 {
-    // Placement rules will live in StudentWorld (don�t duplicate here).
     getWorld()->tryPlaceTool(getCoord(), ch);
 }
+
 // ---------------- Lemming & LemmingFactory ----------------
 
 Lemming::Lemming(Coord startCoord, StudentWorld* world)
@@ -112,27 +101,22 @@ Lemming::Lemming(Coord startCoord, StudentWorld* world)
 
 void Lemming::doSomething()
 {
-    // Check to see if currently alive. if not, return immedately
     if (!isAlive()) return;
 
-    // Step 1: Movevment timing. Possibly reducable with mod 4
     tick();
 
-    // If walking, try to walk every 4 ticks
     const int period = (m_state == WALKING ? 4 : 2);
     if (getTicks() % period != 0)
-        return; // Idle
-     
-    // TODO processEnv();
+        return;
 
-    // From here onward: "not idle this tick"
+    processEnv();
+    if (!isAlive()) return;
 
-    // Process pheremone attraction
+    // Redirect: pheromone attraction and one-way door (closest wins; door at dist 0 beats pheromone)
     int dir;
-    if (getWorld()->findAttractor(getCoord(), dir))
+    if (getWorld()->findRedirect(getCoord(), dir))
         setDirection(dir);
 
-    // Step 3: Process Movement
     switch (m_state)
     {
     case WALKING:  doWalking();  break;
@@ -164,40 +148,40 @@ void Lemming::doWalking()
     // 4) belowNext = square directly below next
     Coord belowNext(next.x, next.y - 1);
 
-    // 5) If belowNext has solid floor brick, move to next (stay walking)
+    // 5) If belowNext has solid floor, move to next (stay walking)
     if (getWorld()->hasSupportAt(belowNext))
     {
         moveTo(next);
         return;
     }
 
-    // 6) step off ledge: switch to falling, reset fall dist, move horizontally into next
+    // 6) Step off ledge: switch to falling, reset fall dist, move horizontally
     setState(FALLING);
     m_fallDist = 0;
     moveTo(next);
 }
+
 void Lemming::doFalling()
 {
-    // 1) If current square contains climbable actor, switch to climbing and stop
+    // 1) If current square contains climbable actor, switch to climbing
     if (getWorld()->hasClimbableAt(getCoord()))
     {
         m_state = CLIMBING;
         return;
     }
 
-    // 2) next = one square down
-    setDirection(down);
-    Coord below = getTargetCoord(getDirection());
+    // 2) One square down
+    Coord below = getTargetCoord(down);
 
-    // 3) If below is not valid (OOB or solid), resolve landing
-    if (getWorld()->hasSupportAt(below))
+    // 3) Resolve landing
+    bool hasFloor = getWorld()->hasSupportAt(below);
+    bool isOOB    = getWorld()->isBlockedAt(below) && !hasFloor; // OOB: blocked but no support
+
+    if (isOOB)   { setDead(); return; }
+    if (hasFloor)
     {
-        if (m_fallDist > 5)
-        {
-            setDead();          // whatever your �die� function is
-            return;
-        }
-        m_state = WALKING;      // survive, no move this tick
+        if (m_fallDist > 5) { setDead(); return; }
+        m_state = WALKING;
         return;
     }
 
@@ -205,9 +189,10 @@ void Lemming::doFalling()
     ++m_fallDist;
     moveTo(below);
 }
+
 void Lemming::doClimbing()
 {
-    // 1) If not currently on climbable actor, stop climbing -> walking, no move
+    // 1) If not on climbable, stop climbing
     if (!getWorld()->hasClimbableAt(getCoord()))
     {
         m_state = WALKING;
@@ -215,16 +200,16 @@ void Lemming::doClimbing()
     }
 
     // 2) above = one square up
-    Coord cur = getCoord();
-    Coord above(cur.x, cur.y + 1);
+    Coord above(getCoord().x, getCoord().y + 1);
 
-    // 3) If above is OOB or blocked, stuck (remain climbing), no move
+    // 3) If above is OOB or blocked, remain climbing (no move)
     if (getWorld()->isBlockedAt(above))
         return;
 
     // 4) Move up, remain climbing
     moveTo(above);
 }
+
 void Lemming::doBouncing()
 {
     // 1) Net check
@@ -234,11 +219,10 @@ void Lemming::doBouncing()
         return;
     }
 
-    // 3) Upward phase
-    if (m_bounceHeight > 0)
+    // 2) Upward phase
+    if (m_bounceSteps < m_bounceTarget)
     {
         Coord above = getTargetCoord(up);
-
         bool movedUp = false;
 
         if (!getWorld()->isBlockedAt(above))
@@ -249,63 +233,83 @@ void Lemming::doBouncing()
 
         if (movedUp)
         {
-            --m_bounceHeight;
-            if (m_bounceHeight > 0)
+            ++m_bounceSteps;
+            if (m_bounceSteps < m_bounceTarget)
                 return;   // still going up next tick
         }
         else
         {
-            // blocked: upward ends immediately
-            m_bounceHeight = 0;
+            m_bounceSteps = m_bounceTarget; // blocked: end upward phase immediately
         }
     }
 
-    // 4) Apex phase (must happen SAME TICK upward completes)
+    // 3) Apex phase (same tick upward completes)
     Coord apex = getTargetCoord(getDirection());
-
     if (!getWorld()->isBlockedAt(apex))
-    {
         moveTo(apex);
-    }
     else
-    {
         setDirection(flippedDir(getDirection()));
-    }
 
     // End bounce
     m_state = FALLING;
     m_fallDist = 0;
 }
 
-void Lemming::setDead(){
-    // 1. Play sound
+void Lemming::processEnv()
+{
+    // Exit check
+    if (getWorld()->hasExitAt(getCoord())) { setSaved(); return; }
+
+    // Launch check
+    int launchHeight;
+    if (m_state != BOUNCING && getWorld()->findLauncherAt(getCoord(), launchHeight, this))
+        startBounce(launchHeight);
+}
+
+void Lemming::startBounce(int bounceDistance)
+{
+    m_bounceTarget = bounceDistance;
+    m_bounceSteps  = 0;
+    setState(BOUNCING);
+}
+
+void Lemming::setDead()
+{
     getWorld()->playSound(SOUND_LEMMING_DIE);
-    // 2. Inform Student world
     getWorld()->lemmingDied();
-    // 3. Set itself to dead so it will be removed
     living = false;
 }
 
+void Lemming::setSaved()
+{
+    getWorld()->playSound(SOUND_LEMMING_SAVED);
+    getWorld()->lemmingSaved();
+    living = false;
+}
+
+// ---------------- LemmingFactory ----------------
 
 LemmingFactory::LemmingFactory(Coord startCoord, StudentWorld* world)
-    : TickingActor(world, IID_LEMMING_FACTORY, startCoord, right, DEFAULT_SPRITE_SCALE) {
+    : TickingActor(world, IID_LEMMING_FACTORY, startCoord, right, DEFAULT_SPRITE_SCALE)
+{
 }
 
 void LemmingFactory::doSomething()
 {
-    // Tick, then only spawn after 100 ticks & stops spawning aftere 10
     tick();
-    if (getTicks() == 100 && getSpawned() < 10){
+    if (getTicks() == 100 && getSpawned() < 10)
+    {
         spawnLemming();
         resetTicks();
     }
-    // Lemmings 2.0 respective exits?
 }
 
-void LemmingFactory::spawnLemming(){
+void LemmingFactory::spawnLemming()
+{
     getWorld()->spawnActor(new Lemming(getCoord(), getWorld()));
-    incSpawn(); // Increments spawn count
+    incSpawn();
 }
+
 // ---------------- FloorBrick ----------------
 
 FloorBrick::FloorBrick(Coord startCoord, StudentWorld* world)
@@ -313,82 +317,122 @@ FloorBrick::FloorBrick(Coord startCoord, StudentWorld* world)
 {
 }
 
+// ---------------- Hazard ----------------
+// May not need
+
+Hazard::Hazard(StudentWorld* world, int imageID, Coord startCoord, int dir, double size)
+    : TickingActor(world, imageID, startCoord, dir, size)
+{
+}
+
 // ---------------- IceMonster ----------------
 
 IceMonster::IceMonster(Coord startCoord, StudentWorld* world)
-    : Actor(world, IID_ICE_MONSTER, startCoord, right, DEFAULT_SPRITE_SCALE)
+    : Hazard(world, IID_ICE_MONSTER, startCoord, right, DEFAULT_SPRITE_SCALE)
 {
-    // 
 }
 
 void IceMonster::doSomething()
 {
-    Coord next = getTargetCoord(getDirection());
+    tick();
+    if (getTicks() % 10 == 0){
+        resetTicks();
+        Coord next = getTargetCoord(getDirection());
 
-    // Reverse if next tile is blocked OR if stepping forward would step off platform edge.
-    bool blocked = getWorld()->isBlockedAt(next);
-    bool wouldStepOffEdge = !getWorld()->hasSupportAt(Coord(next.x, next.y - 1));
+        bool blocked         = getWorld()->isBlockedAt(next);
+        bool wouldStepOffEdge = !getWorld()->hasSupportAt(Coord(next.x, next.y - 1));
 
-    if (blocked || wouldStepOffEdge)
-    {
-        setDirection((getDirection() == left ? right : left));
-        return; // remain in current square this tick
+        if (blocked || wouldStepOffEdge)
+        {
+            setDirection(flippedDir(getDirection()));
+            return;
+        }
+
+        moveTo(next);
     }
+    // Apply ice anyways at current location even if no movement
+    getWorld()->applyIceAt(getCoord(), this);
+}
 
-    moveTo(next);
+// ---------------- Bonfire ----------------
+
+Bonfire::Bonfire(Coord startCoord, StudentWorld* world)
+: Hazard(world, IID_BONFIRE, startCoord, right, DEFAULT_SPRITE_SCALE)
+{
+}
+
+void Bonfire::doSomething(){
+    getWorld()->applyFireAt(getCoord(), this);
+}
+
+// ---------------- Tool & Launcher ----------------
+
+Tool::Tool(StudentWorld* world, int imageID, Coord startCoord, int dir, double size)
+    : Actor(world, imageID, startCoord, dir, size)
+{
+}
+
+Launcher::Launcher(StudentWorld* world, int imageID, Coord startCoord, int dir, double size)
+    : Tool(world, imageID, startCoord, dir, size)
+{
 }
 
 // ---------------- Trampoline ----------------
 
 Trampoline::Trampoline(Coord startCoord, StudentWorld* world)
-    : Actor(world, IID_TRAMPOLINE, startCoord, right, DEFAULT_SPRITE_SCALE)
+    : Launcher(world, IID_TRAMPOLINE, startCoord, right, DEFAULT_SPRITE_SCALE)
 {
-   
 }
 
 // ---------------- Net ----------------
 
 Net::Net(Coord startCoord, StudentWorld* world)
-    : Actor(world, IID_NET, startCoord, right, DEFAULT_SPRITE_SCALE)
+    : Tool(world, IID_NET, startCoord, right, DEFAULT_SPRITE_SCALE)
 {
-    
 }
 
 // ---------------- Pheromone ----------------
 
 Pheromone::Pheromone(Coord startCoord, StudentWorld* world)
-    : Actor(world, IID_PHEROMONE, startCoord, right, DEFAULT_SPRITE_SCALE)
+    : Tool(world, IID_PHEROMONE, startCoord, right, DEFAULT_SPRITE_SCALE)
 {
-    
 }
 
-bool Pheromone::attractsLemmingFrom(Coord lemmingPos) const
+bool Pheromone::wantsToRedirect(Coord lemmingPos, int& outDir) const
 {
     Coord p = getCoord();
-
-    if (p.y != lemmingPos.y) return false;          // same row
+    if (p.y != lemmingPos.y) return false;    // must be same row
     int dx = p.x - lemmingPos.x;
-    if (dx == 0) return false;                      // not same square
-    if (abs(dx) > 5) return false;                  // within 5 horizontally by default
-
+    if (dx == 0 || abs(dx) > 5) return false; // not same square; within 5 tiles
+    outDir = (dx > 0 ? right : left);
     return true;
 }
 
 // ---------------- Spring ----------------
 
 Spring::Spring(Coord startCoord, StudentWorld* world)
-    : Actor(world, IID_SPRING, startCoord, right, DEFAULT_SPRITE_SCALE)
+    : Launcher(world, IID_SPRING, startCoord, right, DEFAULT_SPRITE_SCALE)
 {
-    
 }
 
 // ---------------- OneWayDoor ----------------
 
 OneWayDoor::OneWayDoor(Coord startCoord, StudentWorld* world, int dir)
-    : Actor(world, IID_ONE_WAY_DOOR, startCoord, dir, DEFAULT_SPRITE_SCALE)
+    : Tool(world, IID_ONE_WAY_DOOR, startCoord, dir, DEFAULT_SPRITE_SCALE)
 {
-    
-    // Keep facing direction consistent with allowed dirs (left/right).
-    // If you want to be defensive:
     if (dir != left && dir != right) setDirection(right);
+}
+
+bool OneWayDoor::wantsToRedirect(Coord lemmingPos, int& outDir) const
+{
+    if (getCoord() != lemmingPos) return false;
+    outDir = getDirection();
+    return true;
+}
+
+// ---------------- Exit ----------------
+
+Exit::Exit(Coord startCoord, StudentWorld* world)
+    : Actor(world, IID_EXIT, startCoord, right, DEFAULT_SPRITE_SCALE)
+{
 }

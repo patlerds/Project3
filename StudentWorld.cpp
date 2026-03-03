@@ -68,13 +68,37 @@ int StudentWorld::init()
                 spawnActor(new IceMonster(c, this));
                 break;
 
-            //case Level::bonfire:
-            //    spawnActor(new Bonfire(c, this));
-            //    break;
+            case Level::bonfire:
+               spawnActor(new Bonfire(c, this));
+               break;
 
-            //case Level::lemming_exit:
-            //    spawnActor(new Exit(c, this));
-            //    break;
+            case Level::trampoline:
+                spawnActor(new Trampoline(c, this));
+                break;
+
+            case Level::net:
+                spawnActor(new Net(c, this));
+                break;
+
+            case Level::left_one_way_door:
+                spawnActor(new OneWayDoor(c, this, GraphObject::left));
+                break;
+
+            case Level::right_one_way_door:
+                spawnActor(new OneWayDoor(c, this, GraphObject::right));
+                break;
+
+            case Level::pheromone:
+                spawnActor(new Pheromone(c, this));
+                break;
+
+            case Level::spring:
+                spawnActor(new Spring(c, this));
+                break;
+
+            case Level::lemming_exit:
+               spawnActor(new Exit(c, this));
+               break;
 
             default:
                 break;
@@ -82,9 +106,13 @@ int StudentWorld::init()
         }
     }
 
+    m_timeLeft = 2000;
+    m_saved = 0;
+    m_dead = 0;
+    
     // Store the tools available for this level so we can display them in the status text and use them for tool placement logic.
     m_toolsString = lev.getTools();
-    m_timeLeft = 2000;
+
     m_player = new Player(this);
 
     return GWSTATUS_CONTINUE_GAME;
@@ -123,9 +151,22 @@ int StudentWorld::move()
 
     updateHUD();
 
-    if (m_dead >= maxDead || m_timeLeft <= 0)
-        return GWSTATUS_PLAYER_DIED;
+    return checkGameState();
+}
 
+int StudentWorld::checkGameState()
+{
+    if (m_dead > maxDead || m_timeLeft <= 0)
+    {
+        decLives();
+        return GWSTATUS_PLAYER_DIED;
+    }
+    if (m_saved >= minSaved)
+    {
+        increaseScore(m_timeLeft); // time bonus: ticks remaining
+        playSound(SOUND_FINISHED_LEVEL);
+        return GWSTATUS_FINISHED_LEVEL;
+    }
     return GWSTATUS_CONTINUE_GAME;
 }
 
@@ -213,29 +254,32 @@ bool StudentWorld::isEmptyAt(Coord c) const
     }
     return true;
 }
-bool StudentWorld::findAttractor(Coord lemmingPos, int& outDir) const {
-    Actor* best = nullptr;
-    int bestDist = VIEW_WIDTH;
+bool StudentWorld::findRedirect(Coord lemmingPos, int& outDir) const
+{
+    int bestDist = VIEW_WIDTH + 1;
+    bool found = false;
 
     for (Actor* a : m_actors)
     {
-        if (!a->attractsLemmingFrom(lemmingPos)) //If an Obj attractsLemmingsFrom(lemmingPos) its within 5 blocks
+        int dir;
+        if (!a->wantsToRedirect(lemmingPos, dir))
             continue;
 
-        int dx = a->getCoord().x - lemmingPos.x;
-        int dist = abs(dx);
-
-        if (dist < bestDist) // other obj must be strictly better
+        int dist = abs(a->getCoord().x - lemmingPos.x);
+        if (dist < bestDist)
         {
             bestDist = dist;
-            best = a;
+            outDir   = dir;
+            found    = true;
         }
     }
-
-    if (!best) return false; // No attractors nearby
-
-    outDir = (best->getCoord().x < lemmingPos.x ? GraphObject::left : GraphObject::right);
-    return true;
+    return found;
+}
+bool StudentWorld::hasExitAt(Coord c) const
+{
+    for (Actor* a : m_actors)
+        if (a->getCoord() == c && a->isExit()) return true;
+    return false;
 }
 bool StudentWorld::hasClimbableAt(Coord c) const
 {
@@ -249,10 +293,44 @@ bool StudentWorld::hasClimbableAt(Coord c) const
     }
     return false;
 }
-
-void StudentWorld::lemmingDied(){
-    ++m_dead;
+void StudentWorld::applyFireAt(Coord c, Actor* exclude)
+{
+    if (!inBounds(c.x, c.y)) return;
+    for (Actor* a : m_actors)
+    {
+        if (!a->isAlive()) continue;
+        if (a != exclude && a->getCoord() == c)
+            a->onFireContact();
+    }
 }
+void StudentWorld::applyIceAt(Coord c, Actor* exclude)
+{
+    if (!inBounds(c.x, c.y)) return;
+    for (Actor* a : m_actors)
+    {
+        if (!a->isAlive()) continue;
+        if (a != exclude && a->getCoord() == c)
+            a->onIceContact();
+    }
+}
+bool StudentWorld::findLauncherAt(Coord c, int& outHeight, Actor* exclude) const
+{
+    if (!inBounds(c.x, c.y))
+        return false;
+
+    for (Actor* a : m_actors)
+    {
+        if (a->getCoord() == c && a->getLaunchHeight() > 0 && a != exclude)
+        {
+            outHeight = a->getLaunchHeight();
+            return true;
+        }
+    }
+    return false;
+}
+
+void StudentWorld::lemmingDied()  { ++m_dead; }
+void StudentWorld::lemmingSaved() { ++m_saved; increaseScore(SCORE_SAVED_LEMMING); }
 
 // Player Interaction
 bool StudentWorld::canHighlight(Coord c) const {
@@ -307,11 +385,11 @@ bool StudentWorld::placeTool(char key, int x, int y)
     }
 }
 
-bool StudentWorld::removeTool(char tool){
-    size_t pos = getTools().find(tool);
+bool StudentWorld::removeTool(char tool)
+{
+    size_t pos = m_toolsString.find(tool);
     if (pos == string::npos)
         return false;
-    // Removes first instance once
     m_toolsString.erase(pos, 1);
     return true;
 }

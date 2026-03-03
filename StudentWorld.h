@@ -25,6 +25,7 @@ public:
     virtual void cleanUp() override;
 
     void lemmingDied();
+    void lemmingSaved();
     int getNumSaved() const {return m_saved;}
     int getTimeLeft() const {return m_timeLeft;}
     std::string getTools() const {return m_toolsString;}
@@ -32,8 +33,12 @@ public:
     // Actor-accessible world queries (Rule 7: no returning containers/pointers)
     bool isBlockedAt(Coord c) const;
     bool hasSupportAt(Coord c) const;
-    bool findAttractor(Coord lemmingPos, int& outDir) const;
+    bool findRedirect(Coord lemmingPos, int& outDir) const;
     bool hasClimbableAt(Coord c) const;
+    bool findLauncherAt(Coord c, int& outHeight, Actor* exclude = nullptr) const;
+    void applyFireAt(Coord c, Actor* exclude = nullptr);
+    void applyIceAt(Coord c, Actor* exclude = nullptr);
+    bool hasExitAt(Coord c) const;
 
     // Tool placement (called by Player)
     bool canHighlight(Coord c) const;
@@ -50,20 +55,20 @@ private:
     std::vector<Actor*> m_actors;
     Player* m_player = nullptr; // Keep track of the player separately for easy access
 
-    // Copying HUD order from sample game
-    int m_saved = 0; // Accelerate ticks after 5 saved would be good feature
-    int m_dead = 0; // If more than 5 lemmings die level fails (only 10 lemmings spawned)
+    // For HUD
+    int m_saved = 0;
+    int m_dead = 0;
     static constexpr int maxDead = 5;
-
+    static constexpr int minSaved = 5;
     // Temp. Will move to player?
     std::string m_toolsString; // String of tool types currently available to the player
-    
+    int m_timeLeft = 2000; // Level time limit in ticks start at 2000 (decreases by 1 each tick)
+
     // Private tool placement
     bool removeTool(char tool);
     bool placeTool(char key, int x, int y);
 
-    int m_timeLeft = 2000; // Level time limit in ticks start at 2000 (decreases by 1 each tick)
-
+    
     // Rule 6: helpers used only internally
     bool isInterior(int x, int y) const;
     bool inBounds(int x, int y) const; // different from interior
@@ -72,6 +77,7 @@ private:
     
     void updateHUD();
     void removeDeadActors();
+    int checkGameState();
 };
 
 #endif // STUDENTWORLD_H_

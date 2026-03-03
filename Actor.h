@@ -28,15 +28,24 @@ public: // non-default params first. Just added world obj
     virtual bool isAlive() const { return true; }
     virtual bool isLaunchable() const { return false; } // "can be launched by trampoline or spring"
     virtual bool isClimbable() const { return false; } // "can be climbed"
-    virtual bool attractsLemmingFrom(Coord lemmingPos) const { return false; } // Default: this actor does NOT attract lemmings.
+    virtual bool isBurnable() const { return false; }
+    virtual bool isFreezable() const { return false; }
+
+    // Returns true and sets outDir if this actor wants to redirect a lemming.
+    // Pheromone: attracts within 5 tiles (dx != 0). OneWayDoor: redirects on contact (dx == 0).
+    virtual bool wantsToRedirect(Coord /*lemmingPos*/, int& /*outDir*/) const { return false; }
+    virtual int getLaunchHeight() const { return 0; } // "how high this actor launches a lemming (0 = not a launcher)"
+    virtual void onFireContact() {}
+    virtual void onIceContact() {}
+    virtual bool isExit() const { return false; }
 
 protected:
     StudentWorld* getWorld() const; // graphObject might have TODO
+    static int flippedDir(int d) { return (d == left ? right : left); } // helper to turn around
 
 private:
     // Rule 5: data members must be private
     StudentWorld* m_world;
-	bool m_alive = true; // Actors start alive by default
 };
 
 // � The player�s builder cursor
@@ -82,6 +91,10 @@ public:
     virtual void doSomething() override;
     virtual bool isAlive() const override {return living;}
     virtual bool isLaunchable() const override { return true; }
+    virtual bool isBurnable() const override { return true; }
+    virtual bool isFreezable() const override { return true; }
+    virtual void onFireContact() override { if (isBurnable()) setDead(); }
+    virtual void onIceContact() override { if (isFreezable()) setDead(); }
 
 private:
     enum State { WALKING, FALLING, BOUNCING, CLIMBING };
@@ -90,16 +103,18 @@ private:
 
     bool living = true;
     int m_fallDist = 0;
-    int m_bounceHeight = 0;
+    int m_bounceTarget = 0;  // upward steps to travel (set by launcher)
+    int m_bounceSteps  = 0;  // upward steps already attempted
 
     void setDead();
+    void setSaved();
+    void startBounce(int bounceDistance);
+    void processEnv();
 
     void doWalking();
     void doFalling();
     void doClimbing();
     void doBouncing();
-
-    static int flippedDir(int d) { return (d == left ? right : left); }
 };
 
 //� A lemming factory(that steadily produces lemmings over time)
@@ -127,63 +142,86 @@ public:
     virtual bool providesSupport() const override { return true; }
 };
 
-//� Ice monsters (roaming hazards)
-class IceMonster : public Actor
+// Base class for actors that kill lemmings on contact
+class Hazard : public TickingActor
+{
+public:
+    Hazard(StudentWorld* world, int imageID, Coord startCoord,
+           int dir = right, double size = DEFAULT_SPRITE_SCALE);
+};
+
+//➋ Ice monsters (roaming hazards)
+class IceMonster : public Hazard
 {
 public:
     IceMonster(Coord startCoord, StudentWorld* world);
-
     virtual void doSomething() override;
 };
 
-//� Bonfires (stationary hazards)
-
-class Bonfire : public Actor
+//➋ Bonfires (stationary hazards)
+class Bonfire : public Hazard
 {
 public:
     Bonfire(Coord startCoord, StudentWorld* world);
-    virtual void doSomething() override {}
+    virtual void doSomething() override;
 };
 
 // ------------------------------------------------------------
 // Tools & Exit
 // ------------------------------------------------------------
 
+// Base class for all passive tool tiles
+class Tool : public Actor
+{
+public:
+    Tool(StudentWorld* world, int imageID, Coord startCoord,
+         int dir = right, double size = DEFAULT_SPRITE_SCALE);
+    virtual void doSomething() override {}  // tools are passive by default
+};
+
+// Base class for launcher tools (Spring, Trampoline)
+class Launcher : public Tool
+{
+public:
+    Launcher(StudentWorld* world, int imageID, Coord startCoord,
+             int dir = right, double size = DEFAULT_SPRITE_SCALE);
+    virtual int getLaunchHeight() const override = 0;  // each subclass sets its own height
+};
+
 //� Trampolines(a tool tile that launches lemmings)
-class Trampoline : public Actor
+class Trampoline : public Launcher
 {
 public:
     Trampoline(Coord startCoord, StudentWorld* world);
-    virtual void doSomething() override {}
+    virtual int getLaunchHeight() const override { return 8; }
 };
 //� Nets(a tool tile that allows climbing)
-class Net : public Actor
+class Net : public Tool
 {
 public:
     Net(Coord startCoord, StudentWorld* world);
-    virtual void doSomething() override {}
+    virtual bool isClimbable() const override { return true; }
 };
 //� One - way doors(left - and right - facing)
-class OneWayDoor : public Actor
+class OneWayDoor : public Tool
 {
 public:
     OneWayDoor(Coord startCoord, StudentWorld* world, int dir);
-    virtual void doSomething() override {}
+    virtual bool wantsToRedirect(Coord lemmingPos, int& outDir) const override;
 };
 //� Pheromones(a tool tile that attracts lemmings horizontally)
-class Pheromone : public Actor
+class Pheromone : public Tool
 {
 public:
     Pheromone(Coord startCoord, StudentWorld* world);
-    virtual bool attractsLemmingFrom(Coord lemmingPos) const override;
-    virtual void doSomething() override {};
+    virtual bool wantsToRedirect(Coord lemmingPos, int& outDir) const override;
 };
 //� Springs(a tool tile that launches lemmings)
-class Spring : public Actor
+class Spring : public Launcher
 {
 public:
     Spring(Coord startCoord, StudentWorld* world);
-    virtual void doSomething() override {}
+    virtual int getLaunchHeight() const override { return 4; }
 };
 //� Exits(lemmings use this to exit the level)
 class Exit : public Actor
@@ -191,6 +229,7 @@ class Exit : public Actor
 public:
     Exit(Coord startCoord, StudentWorld* world);
     virtual void doSomething() override {}
+    virtual bool isExit() const override { return true; }
 };
 
 
